@@ -8,13 +8,14 @@ knitr::opts_chunk$set(fig.width = 10, fig.height = 8)
 rm(list = ls())
 setwd("~/research/climate-RL-mod/2_modeling_showcase")
 main_dir <- "~/research/climate-RL-mod/"
-util_dir <- paste0(main_dir, "9_utilities/")
+utils_dir <- paste0(main_dir, "9_utilities/")
 mod_dir <- paste0(main_dir, "0_models/")
-model_path <- paste0(mod_dir, "1_std.stan")
+mod_name <- "1_std"
+model_path <- paste0(mod_dir, mod_name, ".stan")
 
 sim <- new.env()
-source(paste0(mod_dir, "1_std.R"), local = sim)
-params <- list(
+source(paste0(mod_dir, mod_name, ".R"), local = sim)
+param_settings <- list(
   n_part = 50,
   n_trials = 30,
   LR_group = 0.4,
@@ -24,16 +25,16 @@ params <- list(
   sigma_R_group = 2
 )
 
-sim_dat <- sim$run(params)
+sim_dat <- sim$run(param_settings)
 
-cat(paste0("PARAMETER SETTINGS:"), capture.output(dplyr::glimpse(params)), sep = "\n")
+cat(paste0("PARAMETER SETTINGS:"), capture.output(dplyr::glimpse(param_settings)), sep = "\n")
 cat(paste0("SIMULATED DATA:"), capture.output(dplyr::glimpse(sim_dat)), sep = "\n")
 
 ## ----inspecting-data, fig.height = 4------------------------------------------
 plot <- new.env()
-source(paste0(util_dir, "plot_utils.R"), local = plot)
+source(paste0(utils_dir, "plot_utils.R"), local = plot)
 
-plot$sim_plots(sim_dat, params)
+plot$sim_plots(sim_dat, param_settings)
 
 ## ----explmod-data, comment = NA-----------------------------------------------
 mod_code <- readLines(model_path)
@@ -77,29 +78,27 @@ end <- length(mod_code)
 cat(mod_code[start:end], sep = "\n")
 
 ## ----run-model----------------------------------------------------------------
-dat_dir <- paste0(main_dir, "3_param_recovery/1_std/1_run/")
+dat_dir <- paste0(main_dir, "3_param_recovery/", mod_name, "/1_run/")
 dat_file <- paste0(dat_dir, "dat_001.json")
 
 fitting <- new.env()
-source(paste0(util_dir, "fit_utils.R"), local = fitting)
+source(paste0(utils_dir, "fit_utils.R"), local = fitting)
 model <- cmdstan_model(model_path)
-free_params_group <- c("LR_group", "inv_temp_group", "initQ_dev_group")
-# draws <- fitting$fit(model, dat_file, return = "draws", free_params = free_params_group, show_iteration_progress = TRUE)
-# saveRDS(draws, paste0(dat_dir, "draws.rds"))
+draws <- fitting$fit(model, dat_file, return = "draws")
+saveRDS(draws, paste0(dat_dir, "draws.rds"))
 
 ## ----posterior-plots----------------------------------------------------------
 draws <- readRDS(paste0(dat_dir, "draws.rds"))
-p <- plot$posterior_densities(draws, free_params_group, params)
+p <- plot$posterior_densities(draws, mod_name, param_settings)
 grid.newpage()
 grid.draw(p)
 
 ## ----posterior-table----------------------------------------------------------
-util <- new.env()
-source(paste0(util_dir, "utils.R"), local = util)
-util$print_posterior_table(draws, params, free_params_group)
+utils <- new.env()
+source(paste0(utils_dir, "utils.R"), local = utils)
+utils$print_posterior_table(draws, mod_name, param_settings)
 
 ## ----sim-vs-fit---------------------------------------------------------------
-participant_params <- rjson::fromJSON(file = paste0(dat_dir, "param_settings_001.json"))
-free_params_pp <- gsub("_group", "", free_params_group)
-plot$pp_level_param_fit(draws, free_params_pp, participant_params)
+participant_param_settings <- rjson::fromJSON(file = paste0(dat_dir, "param_settings_001.json"))
+plot$pp_level_param_fit(draws, participant_param_settings, mod_name)
 

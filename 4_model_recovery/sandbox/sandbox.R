@@ -46,7 +46,7 @@ source(sim_path, local = sim)
 
 sim_dat <- sim$run(param_settings)
 sim_dat_path <- paste0(save_dir, "dat_001.json")
-sim_utils$save_sim_dat(param_settings, sim_dat, sim_dat_path, free_params_pp)
+sim_utils$save_sim_dat(param_settings, sim_dat, sim_dat_path, sim_model)
 
 for (fit_model in as.character(0:2)) {
   model_path <- paste0(models_dir, full_mod_names[[fit_model]], ".stan")
@@ -56,6 +56,7 @@ for (fit_model in as.character(0:2)) {
   fitting$fit_many(sim_dir, model_path, fit_data_type = "draws", fit_dir, n_runs, free_params = free_params_pp)
 }
 
+save_dir <- "4_model_recovery/sandbox/good_fits/exampleA/"
 fit0 <- readRDS(paste0(save_dir, "fit0/bridge_001.rds"))
 fit1 <- readRDS(paste0(save_dir, "fit1/bridge_001.rds"))
 fit2 <- readRDS(paste0(save_dir, "fit2/bridge_001.rds"))

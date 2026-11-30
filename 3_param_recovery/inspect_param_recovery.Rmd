@@ -24,18 +24,18 @@ knitr::opts_chunk$set(fig.width = 10, fig.height = 8)
 ```{r r-setup}
 rm(list = ls())
 main_dir <- "~/research/climate-RL-mod/"
-util_dir <- paste0(main_dir, "9_utilities/")
+utils_dir <- paste0(main_dir, "9_utilities/")
 mod_dir <- paste0(main_dir, "0_models/")
 recov_dir <- paste0(main_dir, "3_param_recovery/")
 
 sim_utils <- new.env()
-source(paste0(util_dir, "sim_utils.R"), local = sim_utils)
+source(paste0(utils_dir, "sim_utils.R"), local = sim_utils)
 plot <- new.env()
-source(paste0(util_dir, "plot_utils.R"), local = plot)
+source(paste0(utils_dir, "plot_utils.R"), local = plot)
 fitting <- new.env()
-source(paste0(util_dir, "fit_utils.R"), local = fitting)
-util <- new.env()
-source(paste0(util_dir, "utils.R"), local = util)
+source(paste0(utils_dir, "fit_utils.R"), local = fitting)
+utils <- new.env()
+source(paste0(utils_dir, "utils.R"), local = utils)
 ```
 
 # `0_nolearning`
@@ -50,15 +50,13 @@ dat_dir <- paste0(recov_dir, mod_name, "/1_run/")
 param_settings <- rjson::fromJSON(file = paste0(dat_dir, "param_settings_001.json"))
 fit_path <- paste0(dat_dir, "draws.rds")
 
-free_params <- c("inv_temp_group", "initQ_dev_group")
-
 draws <- readRDS(fit_path)
 
-p <- plot$posterior_densities(draws, free_params, param_settings)
+p <- plot$posterior_densities(draws, mod_name, param_settings)
 grid.newpage()
 grid.draw(p)
 
-util$print_posterior_table(draws, param_settings, free_params)
+utils$print_posterior_table(draws, mod_name, param_settings)
 ```
 
 ## Many runs (random parameter settings)
@@ -67,7 +65,7 @@ n_runs <- 100
 
 dat_dir <- paste0(recov_dir, "0_nolearning", "/100_runs/")
 
-free_params <- c("inv_temp_group", "initQ_dev_group")
+free_params <- utils$free_param_names[[mod_name]]
 
 sim_params <- data.frame(k = 1:n_runs)
 fit_params <- data.frame(k = 1:n_runs)
@@ -85,7 +83,7 @@ for (k in 1:n_runs) {
   }
 }
 
-plot$many_runs_param_fit(sim_params, fit_params, free_params)
+plot$many_runs_param_fit(sim_params, fit_params, mod_name)
 ```
 
 # `1_std`
@@ -100,15 +98,13 @@ dat_dir <- paste0(recov_dir, mod_name, "/1_run/")
 param_settings <- rjson::fromJSON(file = paste0(dat_dir, "param_settings_001.json"))
 fit_path <- paste0(dat_dir, "draws.rds")
 
-free_params <- c("LR_group", "inv_temp_group", "initQ_dev_group")
-
 draws <- readRDS(fit_path)
 
-p <- plot$posterior_densities(draws, free_params, param_settings)
+p <- plot$posterior_densities(draws, mod_name, param_settings)
 grid.newpage()
 grid.draw(p)
 
-util$print_posterior_table(draws, param_settings, free_params)
+utils$print_posterior_table(draws, mod_name, param_settings)
 ```
 
 ## Many runs (random parameter settings)
@@ -117,7 +113,7 @@ n_runs <- 100
 
 dat_dir <- paste0(recov_dir, "1_std", "/100_runs/")
 
-free_params <- c("LR_group", "inv_temp_group", "initQ_dev_group")
+free_params <- utils$free_param_names[[mod_name]]
 
 sim_params <- data.frame(k = 1:n_runs)
 fit_params <- data.frame(k = 1:n_runs)
@@ -135,7 +131,7 @@ for (k in 1:n_runs) {
   }
 }
 
-plot$many_runs_param_fit(sim_params, fit_params, free_params)
+plot$many_runs_param_fit(sim_params, fit_params, mod_name)
 ```
 
 # `2_LRN_gauss`
@@ -150,15 +146,13 @@ dat_dir <- paste0(recov_dir, mod_name, "/1_run/")
 param_settings <- rjson::fromJSON(file = paste0(dat_dir, "param_settings_001.json"))
 fit_path <- paste0(dat_dir, "draws.rds")
 
-free_params <- c("LR_max_group", "sigma_LR_group", "inv_temp_group", "initQ_dev_group")
-
 draws <- readRDS(fit_path)
 
-p <- plot$posterior_densities(draws, free_params, param_settings)
+p <- plot$posterior_densities(draws, mod_name, param_settings)
 grid.newpage()
 grid.draw(p)
 
-util$print_posterior_table(draws, param_settings, free_params)
+utils$print_posterior_table(draws, mod_name, param_settings)
 ```
 
 ## Many runs (random parameter settings)
@@ -167,7 +161,7 @@ n_runs <- 100
 
 dat_dir <- paste0(recov_dir, "2_LRN_gauss", "/100_runs/")
 
-free_params <- c("LR_max_group", "sigma_LR_group", "inv_temp_group", "initQ_dev_group")
+free_params <- utils$free_param_names[[mod_name]]
 
 sim_params <- data.frame(k = 1:n_runs)
 fit_params <- data.frame(k = 1:n_runs)
@@ -185,5 +179,5 @@ for (k in 1:n_runs) {
   }
 }
 
-plot$many_runs_param_fit(sim_params, fit_params, free_params)
+plot$many_runs_param_fit(sim_params, fit_params, mod_name)
 ```

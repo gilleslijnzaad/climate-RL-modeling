@@ -43,10 +43,10 @@ free_params_pp <- gsub("_group", "", free_params_group)
 if (1) {
   sim_dat <- sim$run(param_settings)
   dat_path <- sprintf("%ssim_dat.json", current_dir)
-  sim_utils$save_sim_dat(param_settings, sim_dat, dat_path, free_params_pp)
+  sim_utils$save_sim_dat(param_settings, sim_dat, dat_path, mod_name)
 
   model <- cmdstan_model(model_path)
-  draws <- fitting$fit(model, dat_path, return = "draws", free_params = free_params_group, show_iteration_progress = TRUE)
+  draws <- fitting$fit(model, dat_path, return = "draws")
 
   pl <- plot$posterior_densities(draws, free_params_group, param_settings)
 }

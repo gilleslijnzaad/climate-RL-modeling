@@ -1455,9 +1455,10 @@ border-radius: 0px;
 
 <div id="sim_utils.r" class="section level1">
 <h1><code>sim_utils.R</code></h1>
-<pre><code>set.seed(1234) # remove this?
-library(dplyr)
+<pre><code>library(dplyr)
 library(stringr)
+utils &lt;- new.env()
+source(&quot;~/research/climate-RL-mod/9_utilities/utils.R&quot;, local = utils)
 
 #&#39; A list of parameter bounds used for simulation
 sim_param_range &lt;- list(
@@ -1497,10 +1498,14 @@ param_stddevs &lt;- list(
 #&#39; 
 #&#39; @param param_settings list of parameter settings
 #&#39; 
-#&#39; @param free_params vector of names of free parameters to randomize
+#&#39; @param mod_name name of the model
+#&#39; 
+#&#39; @param seed random seed to use
 #&#39;
-#&#39; @return A list of parameter settings with `free_params` randomized
-randomize_free_params &lt;- function(param_settings, free_params, seed) {
+#&#39; @return A list of parameter settings with the free parameters randomized
+randomize_free_params &lt;- function(param_settings, mod_name, seed) {
+  free_params &lt;- utils$free_param_names[[mod_name]]
+  
   set.seed(seed)
   for (p in free_params) {
     range &lt;- sim_param_range[[p]]
@@ -1556,28 +1561,29 @@ draw_from_group_mean &lt;- function(group_mean, p) {
 #&#39; Saves parameter settings to file `sim_param_settings.json` and
 #&#39; saves simulated data to file `sim_dat.json`
 #&#39; 
-#&#39; @param params: vector of parameter settings
+#&#39; @param param_settings: vector of parameter settings
 #&#39; 
 #&#39; @param sim_dat: data frame of simulated data
 #&#39; 
 #&#39; @param dat_file_name: file to save data to
 #&#39; 
-#&#39; @param free_params_pp: names of participant-level free parameters
+#&#39; @param mod_name: name of the model used to simulate the data
 #&#39; 
 #&#39; @return nothing
-save_sim_dat &lt;- function(params, sim_dat, dat_file_name, free_params_pp) {
+save_sim_dat &lt;- function(param_settings, sim_dat, dat_file_name, mod_name) {
+  free_params_pp &lt;- gsub(&quot;_group&quot;, &quot;&quot;, utils$free_param_names[[mod_name]])
 
   # parameter settings -&gt; group means are already in params, now we
   # add participant-level settings 
   for (p in free_params_pp) {
-    params[[p]] &lt;- round(sim_dat[[p]][which(sim_dat$trial == 1)], 4)
+    param_settings[[p]] &lt;- round(sim_dat[[p]][which(sim_dat$trial == 1)], 4)
   }
   param_file_name &lt;- stringr::str_replace(dat_file_name, &quot;dat_&quot;, &quot;param_settings_&quot;)
-  cmdstanr::write_stan_json(params, file = param_file_name)
+  cmdstanr::write_stan_json(param_settings, file = param_file_name)
 
   # data
-  n_part &lt;- params$n_part
-  n_trials &lt;- params$n_trials
+  n_part &lt;- param_settings$n_part
+  n_trials &lt;- param_settings$n_trials
   choice_c &lt;- matrix(sim_dat$choice_c,
                    nrow = n_part,
                    ncol = n_trials,
@@ -1590,29 +1596,6 @@ save_sim_dat &lt;- function(params, sim_dat, dat_file_name, free_params_pp) {
   dat_names &lt;- c(&quot;n_part&quot;, &quot;n_trials&quot;, &quot;choice_c&quot;, &quot;R&quot;, &quot;mu_R&quot;)
   list_dat &lt;- setNames(mget(dat_names), dat_names)
   cmdstanr::write_stan_json(list_dat, file = dat_file_name)
-}
-
-#&#39; Checks if given simulated data changed compared to the data in the
-#&#39; given JSON file
-#&#39; 
-#&#39; @param data_file: file path for the JSON file
-#&#39; 
-#&#39; @param sim_dat: data frame to compare to file
-#&#39; 
-#&#39; @return TRUE if `sim_dat` changed compared to saved JSON file, else
-#&#39; FALSE
-did_sim_dat_change &lt;- function(data_file, sim_dat) {
-  json_data &lt;- rjson::fromJSON(file = data_file)
-  json_choice &lt;- unlist(json_data$choice)
-  json_R &lt;- unlist(json_data$R)
-  sim_choice &lt;- sim_dat$choice
-  sim_R &lt;- sim_dat$R
-  if (identical(json_choice, sim_choice) &amp; 
-      identical(json_R, sim_R)) {
-    return(FALSE)
-  } else {
-    return(TRUE)
-  }
 }</code></pre>
 </div>
 <div id="plot_utils.r" class="section level1">
@@ -1796,112 +1779,41 @@ sim_plots &lt;- function(sim_dat, params, plot_title = NA) {
 #&#39; Plots the posterior density for one free parameter; supposed to be
 #&#39; a part of a grid. Used by `posterior_densities()`
 #&#39; 
-#&#39; @param p name of the free parameter we&#39;re plotting
+#&#39; @param p name of the free parameter to plot
 #&#39; 
 #&#39; @param param_draws vector of posterior draws for the parameter
 #&#39; 
-#&#39; @param sim_value simulated value for the free parameter; if `NULL`,
-#&#39; it will not be included in the plot
+#&#39; @param sim_value simulated value for the free parameter
 #&#39; 
 #&#39; @return ggplot object
-posterior_density_single &lt;- function(p, param_draws, sim_value = NULL) {
+posterior_density_single &lt;- function(p, param_draws, sim_value) {
   dat &lt;- data.frame(
     estimate = param_draws
   )
 
   plot &lt;- ggplot(dat, aes(x = estimate)) +
     geom_density(alpha = 0.5, color = my_param_colors[[p]], fill = my_param_colors[[p]]) +
-    labs(title = p, x = NULL, y = NULL) +
-    my_theme + 
+    geom_vline(xintercept = sim_value, linetype = 1) +
+    geom_vline(xintercept = median(param_draws), 
+               color = my_param_colors[[p]], linetype = 2) +
+    labs(title = p, x = NULL, y = NULL) + 
+    theme(legend.position = &quot;none&quot;) +
+    my_theme +
     theme(plot.title = element_text(size = 18, face = &quot;bold&quot;, hjust = 0.5))
 
-  if (!is.null(sim_value)) {
-    plot &lt;- plot + 
-      geom_vline(aes(xintercept = sim_value), linetype = 1)
-  }
-
-  plot &lt;- plot +
-    geom_vline(aes(xintercept = median(param_draws)), 
-               color = my_param_colors[[p]], linetype = 2)
-
-  return(plot)
-}
-
-#&#39; Plots the posterior density for two free parameters in the same
-#&#39; plot; supposed to be a part of a grid. Used by
-#&#39; `posterior_densities()`.
-#&#39; 
-#&#39; @param p
-#&#39; 
-#&#39; @param draws: data frame of posterior draws from model
-#&#39; 
-#&#39; @param param_settings: named list of parameter settings; if NULL,
-#&#39; it will not be included in the plot
-#&#39; 
-#&#39; @return ggplot object
-posterior_density_double &lt;- function(param_names, draws, param_settings = NULL) {
-
-  if (!is.null(param_settings)) {
-    if (&quot;LR_disconf_group&quot; %in% param_names) {
-      sim_values &lt;- as.numeric(param_settings[[&quot;LRs_group&quot;]])
-    } else {
-      sim_values &lt;- c(param_settings[[param_names[1]]], param_settings[[param_names[2]]])
-    }
-  } else {
-    sim_values &lt;- NA
-  }
-
-  dat &lt;- data.frame(
-    parameter = as.factor(rep(param_names, each = nrow(draws))),
-    estimate = c(draws[[param_names[1]]], draws[[param_names[2]]]),
-    sim_value = rep(sim_values, each = nrow(draws))
-  )
-
-  common_name &lt;- utils$common_param_name(param_names[1], param_names[2])
-  plot &lt;- ggplot(dat, aes(x = estimate, color = parameter, fill = parameter)) +
-    geom_density(alpha = 0.6) +
-    labs(title = common_name, x = NULL, y = NULL) +
-    scale_color_manual(values = my_param_colors) +
-    scale_fill_manual(values = my_param_colors) +
-    my_theme + 
-    theme(plot.title = element_text(size = 18, face = &quot;bold&quot;, hjust = 0.5))
-
-  if (!is.null(param_settings)) {
-    plot &lt;- plot + 
-      geom_vline(aes(xintercept = sim_value, color = parameter), linetype = 2)
-  }
   return(plot)
 }
 
 #&#39; Creates a legend for the posterior density plot for the given
 #&#39; parameters by creating a dummy plot and returning its legend
 #&#39; 
-#&#39; @param params the parameters to include in the legend
-#&#39; 
 #&#39; @return ggplot legend
-posterior_density_legend &lt;- function(params, show_sim_value) {
-  if (is.null(params)) {
-    dummy_plot &lt;- ggplot()
-  } else {
-    dummy_dat &lt;- data.frame(
-      parameter = params,
-      dat = rep(0, length(params))
-    )
-
-    dummy_plot &lt;- ggplot(dummy_dat, aes(x = dat, color = parameter, fill = parameter)) +
-      geom_density(alpha = 0.6) +
-      scale_color_manual(values = my_param_colors) +
-      scale_fill_manual(values = my_param_colors) +
-      my_theme
-  }
-
-  if (show_sim_value) {
-    dummy_plot &lt;- dummy_plot +
-      geom_vline(aes(xintercept = 0, linetype = &quot;sim_value&quot;)) +
-      geom_vline(aes(xintercept = 0, linetype = &quot;posterior_median&quot;)) +
-      scale_linetype_manual(values = c(&quot;sim_value&quot; = 1, &quot;posterior_median&quot; = 2), name = NULL) +
-      my_theme
-  }
+posterior_density_legend &lt;- function() {
+  dummy_plot &lt;- ggplot() +
+    geom_vline(aes(xintercept = 0, linetype = &quot;sim_value&quot;)) +
+    geom_vline(aes(xintercept = 0, linetype = &quot;posterior_median&quot;)) +
+    scale_linetype_manual(values = c(&quot;sim_value&quot; = 1, &quot;posterior_median&quot; = 2), name = NULL) +
+    my_theme
 
   return(get_legend(dummy_plot))
 }
@@ -1911,29 +1823,23 @@ posterior_density_legend &lt;- function(params, show_sim_value) {
 #&#39; 
 #&#39; @param draws: data frame of posterior draws from model
 #&#39; 
-#&#39; @param to_plot: string array of parameters to plot
+#&#39; @param mod_name: string of model name
 #&#39; 
-#&#39; @param param_settings: named list of parameter settings; if NULL,
-#&#39; don&#39;t show simulated value
+#&#39; @param param_settings: named list of parameter settings
 #&#39; 
 #&#39; @return a grob with all the plots
-posterior_densities &lt;- function(draws, to_plot, param_settings = NULL) {
+posterior_densities &lt;- function(draws, mod_name, param_settings) {
+  to_plot &lt;- utils$free_param_names[[mod_name]]
+
   plots &lt;- list()
-  params_for_legend &lt;- c()
 
   i &lt;- 1
   for (p in to_plot) {
-    if (length(p) == 1) {
-      plot &lt;- posterior_density_single(p, draws[[p]], param_settings[[p]])
-    } else if (length(p) == 2) {
-      plot &lt;- posterior_density_double(p, draws, param_settings)
-      params_for_legend &lt;- c(params_for_legend, p)
-    }
-    plots[[i]] &lt;- plot + theme(legend.position = &quot;none&quot;)
+    plots[[i]] &lt;- posterior_density_single(p, draws[[p]], param_settings[[p]])
     i &lt;- i + 1
   }
 
-  legend &lt;- posterior_density_legend(params_for_legend, (!is.null(param_settings)))
+  legend &lt;- posterior_density_legend()
 
   # if uneven number of plots, put legend in place of the absent last plot
   if (length(to_plot) %% 2 == 1) {
@@ -1973,7 +1879,9 @@ posterior_densities &lt;- function(draws, to_plot, param_settings = NULL) {
 #&#39; @param param_settings named list of parameter settings
 #&#39; 
 #&#39; @return nothing
-pp_level_param_fit &lt;- function(draws, to_plot, param_settings) {
+pp_level_param_fit &lt;- function(draws, param_settings, mod_name) {
+  to_plot &lt;- gsub(&quot;_group&quot;, &quot;&quot;, utils$free_param_names[[mod_name]])
+
   n_part &lt;- param_settings$n_part
   plots &lt;- list()
   for (p in to_plot) {
@@ -2022,7 +1930,8 @@ pp_level_param_fit &lt;- function(draws, to_plot, param_settings) {
 #&#39; @param to_plot string array of parameters to plot
 #&#39; 
 #&#39; @return nothing
-many_runs_param_fit &lt;- function(sim_params, fit_params, to_plot) {
+many_runs_param_fit &lt;- function(sim_params, fit_params, mod_name) {
+  to_plot &lt;- utils$free_param_names[[mod_name]]
   plots &lt;- list()
   for (p in to_plot) {
     lims &lt;- range(c(sim_params[[p]], fit_params[[p]]))
@@ -2057,37 +1966,34 @@ many_runs_param_fit &lt;- function(sim_params, fit_params, to_plot) {
 <pre><code>library(cmdstanr)
 options(mc.cores = parallel::detectCores())
 
-# -----------------------------
-#        SET DIRECTORIES
-# -----------------------------
+#&#39; -----------------------------
+#&#39;        SET DIRECTORIES
+#&#39; -----------------------------
 main_dir &lt;- &quot;~/research/climate-RL-mod/&quot;
 util_dir &lt;- paste0(main_dir, &quot;9_utilities/&quot;)
 sim_utils &lt;- new.env()
 source(paste0(util_dir, &quot;sim_utils.R&quot;), local = sim_utils)
+utils &lt;- new.env()
+source(paste0(util_dir, &quot;utils.R&quot;), local = utils)
 
-# ---------------------------
-#        MODEL FITTING
-# ---------------------------
+#&#39; ---------------------------
+#&#39;        MODEL FITTING
+#&#39; ---------------------------
 
-#&#39; Fits the model once, prints progress (Completed run k of n_runs),
-#&#39; returns fit object or a draws dataframe
+#&#39; Fits the model once, returns draws df or bridgesampling object or 
+#&#39; fit object
 #&#39; 
 #&#39; @param model: the CmdStanModel object
 #&#39; 
 #&#39; @param dat_file: name of data file to feed to Stan
 #&#39; 
-#&#39; @param return: whether to return the fit object, or a draws
-#&#39; dataframe
+#&#39; @param return: data type to return (draws dataframe, bridgesampling object
+#&#39; or stanfit object)
 #&#39; 
-#&#39; @param k: run number (for random seed and progress print)
-#&#39; 
-#&#39; @param n_runs: total number of runs (for progress print)
-#&#39; 
-#&#39; @param show_iteration_progress: whether to show the progress of the
-#&#39; individual iteration (i.e., chain updates)
+#&#39; @param k: run number (for random seed)
 #&#39; 
 #&#39; @return data frame of the type specified in return
-fit &lt;- function(model, dat_file, return, k = 1, n_runs = 1, free_params = NULL, show_iteration_progress = FALSE) {
+fit &lt;- function(model, dat_file, return, k = 1) {
   it &lt;- 1000
   fit &lt;- model$sample(
     data = dat_file,
@@ -2097,19 +2003,16 @@ fit &lt;- function(model, dat_file, return, k = 1, n_runs = 1, free_params = NUL
     iter_warmup = it / 2,
     refresh = it / 5,
     seed = k,
-    show_messages = show_iteration_progress
+    show_messages = FALSE,
   )
   if (return == &quot;draws&quot;) {
-    if (is.null(free_params)) {
-      warning(&quot;free_params is NULL!&quot;)
-      return()
-    }
+    free_params &lt;- utils$free_param_names[[model$model_name()]]
     draws &lt;- posterior::as_draws_df(fit$draws()) %&gt;%
       rename(setNames(paste0(&quot;means[&quot;, seq_along(free_params), &quot;]&quot;),
                       free_params))
     return(draws)
   } else if (return == &quot;bridge&quot;) {
-    return(bridgesampling::bridge_sampler(fit))
+    return(bridgesampling::bridge_sampler(fit, silent = TRUE))
   } else {
     return(fit)
   }
@@ -2122,22 +2025,20 @@ fit &lt;- function(model, dat_file, return, k = 1, n_runs = 1, free_params = NUL
 #&#39; 
 #&#39; @param model_path path to the Stan model
 #&#39; 
-#&#39; @param fit_data_type either &quot;fit&quot; for the fit object or or &quot;draws&quot;
-#&#39; for a draws dataframe
+#&#39; @param data type to save
 #&#39; 
 #&#39; @param fit_dir directory where fit data should be saved
 #&#39; 
 #&#39; @param n_runs how often to fit the model
 #&#39; 
-#&#39; @param free_params names of free parameters (to rename )
-#&#39; 
 #&#39; @return nothing
-fit_many &lt;- function(sim_dat_dir, model_path, fit_data_type, fit_dir, n_runs, model_nums = NULL, free_params = NULL) {
+fit_many &lt;- function(sim_dat_dir, model_path, fit_data_type, fit_dir, n_runs, model_nums = NULL) {
+  # TODO: get model_nums from model_path and sim_dat_dir
   model &lt;- cmdstan_model(model_path, force_recompile = TRUE)
   for (k in 1:n_runs) {
     sim_dat_path &lt;- sprintf(&quot;%sdat_%03d.json&quot;, sim_dat_dir, k)
     fit_path &lt;- sprintf(&quot;%s%s_%03d.rds&quot;, fit_dir, fit_data_type, k)
-    fit &lt;- fit(model, sim_dat_path, return = fit_data_type, k, n_runs, free_params = free_params)
+    fit &lt;- fit(model, sim_dat_path, return = fit_data_type, k)
     message(format(Sys.time(), &quot;[%d%b%Y, %H:%M] &quot;), 
             sprintf(&quot;run %d of %d ✅ &quot;, k, n_runs),
             sprintf(&quot;(sim%d_fit%d)&quot;, model_nums[[&quot;sim&quot;]], model_nums[[&quot;fit&quot;]]))
@@ -2147,7 +2048,18 @@ fit_many &lt;- function(sim_dat_dir, model_path, fit_data_type, fit_dir, n_runs,
 </div>
 <div id="utils.r" class="section level1">
 <h1><code>utils.R</code></h1>
-<pre><code>#&#39; Calculates 95% credibility interval for a posterior distribution
+<pre><code>#&#39; Named list of free (group-level) parameters that belong to
+#&#39; each model
+free_param_names &lt;- list(
+  &quot;0&quot; = c(&quot;inv_temp_group&quot;, &quot;initQ_dev_group&quot;),
+  &quot;0_nolearning&quot; = c(&quot;inv_temp_group&quot;, &quot;initQ_dev_group&quot;),
+  &quot;1&quot; = c(&quot;LR_group&quot;, &quot;inv_temp_group&quot;, &quot;initQ_dev_group&quot;),
+  &quot;1_std&quot; = c(&quot;LR_group&quot;, &quot;inv_temp_group&quot;, &quot;initQ_dev_group&quot;),
+  &quot;2&quot; = c(&quot;LR_max_group&quot;, &quot;sigma_LR_group&quot;, &quot;inv_temp_group&quot;, &quot;initQ_dev_group&quot;),
+  &quot;2_LRN_gauss&quot; = c(&quot;LR_max_group&quot;, &quot;sigma_LR_group&quot;, &quot;inv_temp_group&quot;, &quot;initQ_dev_group&quot;)
+)
+
+#&#39; Calculates 95% credibility interval for a posterior distribution
 #&#39; 
 #&#39; @param posterior_dist array of posterior distribution draws
 #&#39; 
@@ -2161,12 +2073,13 @@ cred_int &lt;- function(posterior_dist) {
 #&#39; 
 #&#39; @param draws: data frame of posterior draws from model
 #&#39; 
+#&#39; @param mod_name: string indicating which model this is
+#&#39; 
 #&#39; @param param_settings: named list of parameter settings
 #&#39; 
-#&#39; @param to_show: string array of parameters to show in table
-#&#39; 
 #&#39; @return nothing
-print_posterior_table &lt;- function(draws, param_settings, to_show) {
+print_posterior_table &lt;- function(draws, mod_name, param_settings) {
+  to_show &lt;- free_param_names[[mod_name]]
   table_data &lt;- data.frame(parameter = rep(NA, length(to_show)))
 
   i &lt;- 1
@@ -2193,27 +2106,7 @@ print_posterior_table &lt;- function(draws, param_settings, to_show) {
   kableExtra::kable_styling(full_width = FALSE, position = &quot;left&quot;)
 }
 
-#&#39; Creates one name for two parameters
-#&#39; 
-#&#39; @param name1 string
-#&#39; 
-#&#39; @param name2 string
-#&#39; 
-#&#39; @return a common name (string)
-common_param_name &lt;- function(name1, name2) {
-  name1_chars &lt;- str_split_1(name1, &quot;&quot;)
-  name2_chars &lt;- str_split_1(name2, &quot;&quot;)
-  common_name &lt;- paste(name1_chars[name1_chars %in% name2_chars], collapse = &quot;&quot;)
-  
-  split_common_name &lt;- str_split_1(common_name, &quot;_&quot;)
-  if (length(split_common_name) == 3) {
-    common_name &lt;- paste(split_common_name[1], split_common_name[3], sep = &quot;_&quot;)
-  }
-
-  return(common_name)
-}
-
-#&#39; Report clean p-values easier
+#&#39; Clean clean p-value report
 #&#39; 
 #&#39; @param p p-value
 #&#39; 

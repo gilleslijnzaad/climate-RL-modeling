@@ -1,3 +1,14 @@
+#' Named list of free (group-level) parameters that belong to
+#' each model
+free_param_names <- list(
+  "0" = c("inv_temp_group", "initQ_dev_group"),
+  "0_nolearning" = c("inv_temp_group", "initQ_dev_group"),
+  "1" = c("LR_group", "inv_temp_group", "initQ_dev_group"),
+  "1_std" = c("LR_group", "inv_temp_group", "initQ_dev_group"),
+  "2" = c("LR_max_group", "sigma_LR_group", "inv_temp_group", "initQ_dev_group"),
+  "2_LRN_gauss" = c("LR_max_group", "sigma_LR_group", "inv_temp_group", "initQ_dev_group")
+)
+
 #' Calculates 95% credibility interval for a posterior distribution
 #' 
 #' @param posterior_dist array of posterior distribution draws
@@ -12,12 +23,13 @@ cred_int <- function(posterior_dist) {
 #' 
 #' @param draws: data frame of posterior draws from model
 #' 
+#' @param mod_name: string indicating which model this is
+#' 
 #' @param param_settings: named list of parameter settings
 #' 
-#' @param to_show: string array of parameters to show in table
-#' 
 #' @return nothing
-print_posterior_table <- function(draws, param_settings, to_show) {
+print_posterior_table <- function(draws, mod_name, param_settings) {
+  to_show <- free_param_names[[mod_name]]
   table_data <- data.frame(parameter = rep(NA, length(to_show)))
 
   i <- 1
@@ -44,27 +56,7 @@ print_posterior_table <- function(draws, param_settings, to_show) {
   kableExtra::kable_styling(full_width = FALSE, position = "left")
 }
 
-#' Creates one name for two parameters
-#' 
-#' @param name1 string
-#' 
-#' @param name2 string
-#' 
-#' @return a common name (string)
-common_param_name <- function(name1, name2) {
-  name1_chars <- str_split_1(name1, "")
-  name2_chars <- str_split_1(name2, "")
-  common_name <- paste(name1_chars[name1_chars %in% name2_chars], collapse = "")
-  
-  split_common_name <- str_split_1(common_name, "_")
-  if (length(split_common_name) == 3) {
-    common_name <- paste(split_common_name[1], split_common_name[3], sep = "_")
-  }
-
-  return(common_name)
-}
-
-#' Report clean p-values easier
+#' Clean clean p-value report
 #' 
 #' @param p p-value
 #' 

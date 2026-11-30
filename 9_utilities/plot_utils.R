@@ -177,112 +177,41 @@ sim_plots <- function(sim_dat, params, plot_title = NA) {
 #' Plots the posterior density for one free parameter; supposed to be
 #' a part of a grid. Used by `posterior_densities()`
 #' 
-#' @param p name of the free parameter we're plotting
+#' @param p name of the free parameter to plot
 #' 
 #' @param param_draws vector of posterior draws for the parameter
 #' 
-#' @param sim_value simulated value for the free parameter; if `NULL`,
-#' it will not be included in the plot
+#' @param sim_value simulated value for the free parameter
 #' 
 #' @return ggplot object
-posterior_density_single <- function(p, param_draws, sim_value = NULL) {
+posterior_density_single <- function(p, param_draws, sim_value) {
   dat <- data.frame(
     estimate = param_draws
   )
 
   plot <- ggplot(dat, aes(x = estimate)) +
     geom_density(alpha = 0.5, color = my_param_colors[[p]], fill = my_param_colors[[p]]) +
-    labs(title = p, x = NULL, y = NULL) +
-    my_theme + 
+    geom_vline(xintercept = sim_value, linetype = 1) +
+    geom_vline(xintercept = median(param_draws), 
+               color = my_param_colors[[p]], linetype = 2) +
+    labs(title = p, x = NULL, y = NULL) + 
+    theme(legend.position = "none") +
+    my_theme +
     theme(plot.title = element_text(size = 18, face = "bold", hjust = 0.5))
 
-  if (!is.null(sim_value)) {
-    plot <- plot + 
-      geom_vline(aes(xintercept = sim_value), linetype = 1)
-  }
-
-  plot <- plot +
-    geom_vline(aes(xintercept = median(param_draws)), 
-               color = my_param_colors[[p]], linetype = 2)
-
-  return(plot)
-}
-
-#' Plots the posterior density for two free parameters in the same
-#' plot; supposed to be a part of a grid. Used by
-#' `posterior_densities()`.
-#' 
-#' @param p
-#' 
-#' @param draws: data frame of posterior draws from model
-#' 
-#' @param param_settings: named list of parameter settings; if NULL,
-#' it will not be included in the plot
-#' 
-#' @return ggplot object
-posterior_density_double <- function(param_names, draws, param_settings = NULL) {
-
-  if (!is.null(param_settings)) {
-    if ("LR_disconf_group" %in% param_names) {
-      sim_values <- as.numeric(param_settings[["LRs_group"]])
-    } else {
-      sim_values <- c(param_settings[[param_names[1]]], param_settings[[param_names[2]]])
-    }
-  } else {
-    sim_values <- NA
-  }
-
-  dat <- data.frame(
-    parameter = as.factor(rep(param_names, each = nrow(draws))),
-    estimate = c(draws[[param_names[1]]], draws[[param_names[2]]]),
-    sim_value = rep(sim_values, each = nrow(draws))
-  )
-
-  common_name <- utils$common_param_name(param_names[1], param_names[2])
-  plot <- ggplot(dat, aes(x = estimate, color = parameter, fill = parameter)) +
-    geom_density(alpha = 0.6) +
-    labs(title = common_name, x = NULL, y = NULL) +
-    scale_color_manual(values = my_param_colors) +
-    scale_fill_manual(values = my_param_colors) +
-    my_theme + 
-    theme(plot.title = element_text(size = 18, face = "bold", hjust = 0.5))
-
-  if (!is.null(param_settings)) {
-    plot <- plot + 
-      geom_vline(aes(xintercept = sim_value, color = parameter), linetype = 2)
-  }
   return(plot)
 }
 
 #' Creates a legend for the posterior density plot for the given
 #' parameters by creating a dummy plot and returning its legend
 #' 
-#' @param params the parameters to include in the legend
-#' 
 #' @return ggplot legend
-posterior_density_legend <- function(params, show_sim_value) {
-  if (is.null(params)) {
-    dummy_plot <- ggplot()
-  } else {
-    dummy_dat <- data.frame(
-      parameter = params,
-      dat = rep(0, length(params))
-    )
-
-    dummy_plot <- ggplot(dummy_dat, aes(x = dat, color = parameter, fill = parameter)) +
-      geom_density(alpha = 0.6) +
-      scale_color_manual(values = my_param_colors) +
-      scale_fill_manual(values = my_param_colors) +
-      my_theme
-  }
-
-  if (show_sim_value) {
-    dummy_plot <- dummy_plot +
-      geom_vline(aes(xintercept = 0, linetype = "sim_value")) +
-      geom_vline(aes(xintercept = 0, linetype = "posterior_median")) +
-      scale_linetype_manual(values = c("sim_value" = 1, "posterior_median" = 2), name = NULL) +
-      my_theme
-  }
+posterior_density_legend <- function() {
+  dummy_plot <- ggplot() +
+    geom_vline(aes(xintercept = 0, linetype = "sim_value")) +
+    geom_vline(aes(xintercept = 0, linetype = "posterior_median")) +
+    scale_linetype_manual(values = c("sim_value" = 1, "posterior_median" = 2), name = NULL) +
+    my_theme
 
   return(get_legend(dummy_plot))
 }
@@ -292,29 +221,23 @@ posterior_density_legend <- function(params, show_sim_value) {
 #' 
 #' @param draws: data frame of posterior draws from model
 #' 
-#' @param to_plot: string array of parameters to plot
+#' @param mod_name: string of model name
 #' 
-#' @param param_settings: named list of parameter settings; if NULL,
-#' don't show simulated value
+#' @param param_settings: named list of parameter settings
 #' 
 #' @return a grob with all the plots
-posterior_densities <- function(draws, to_plot, param_settings = NULL) {
+posterior_densities <- function(draws, mod_name, param_settings) {
+  to_plot <- utils$free_param_names[[mod_name]]
+
   plots <- list()
-  params_for_legend <- c()
 
   i <- 1
   for (p in to_plot) {
-    if (length(p) == 1) {
-      plot <- posterior_density_single(p, draws[[p]], param_settings[[p]])
-    } else if (length(p) == 2) {
-      plot <- posterior_density_double(p, draws, param_settings)
-      params_for_legend <- c(params_for_legend, p)
-    }
-    plots[[i]] <- plot + theme(legend.position = "none")
+    plots[[i]] <- posterior_density_single(p, draws[[p]], param_settings[[p]])
     i <- i + 1
   }
 
-  legend <- posterior_density_legend(params_for_legend, (!is.null(param_settings)))
+  legend <- posterior_density_legend()
 
   # if uneven number of plots, put legend in place of the absent last plot
   if (length(to_plot) %% 2 == 1) {
@@ -354,7 +277,9 @@ posterior_densities <- function(draws, to_plot, param_settings = NULL) {
 #' @param param_settings named list of parameter settings
 #' 
 #' @return nothing
-pp_level_param_fit <- function(draws, to_plot, param_settings) {
+pp_level_param_fit <- function(draws, param_settings, mod_name) {
+  to_plot <- gsub("_group", "", utils$free_param_names[[mod_name]])
+
   n_part <- param_settings$n_part
   plots <- list()
   for (p in to_plot) {
@@ -403,7 +328,8 @@ pp_level_param_fit <- function(draws, to_plot, param_settings) {
 #' @param to_plot string array of parameters to plot
 #' 
 #' @return nothing
-many_runs_param_fit <- function(sim_params, fit_params, to_plot) {
+many_runs_param_fit <- function(sim_params, fit_params, mod_name) {
+  to_plot <- utils$free_param_names[[mod_name]]
   plots <- list()
   for (p in to_plot) {
     lims <- range(c(sim_params[[p]], fit_params[[p]]))

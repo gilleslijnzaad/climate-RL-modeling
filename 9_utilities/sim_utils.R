@@ -1,5 +1,7 @@
 library(dplyr)
 library(stringr)
+utils <- new.env()
+source("~/research/climate-RL-mod/9_utilities/utils.R", local = utils)
 
 #' A list of parameter bounds used for simulation
 sim_param_range <- list(
@@ -39,10 +41,14 @@ param_stddevs <- list(
 #' 
 #' @param param_settings list of parameter settings
 #' 
-#' @param free_params vector of names of free parameters to randomize
+#' @param mod_name name of the model
+#' 
+#' @param seed random seed to use
 #'
-#' @return A list of parameter settings with `free_params` randomized
-randomize_free_params <- function(param_settings, free_params, seed) {
+#' @return A list of parameter settings with the free parameters randomized
+randomize_free_params <- function(param_settings, mod_name, seed) {
+  free_params <- utils$free_param_names[[mod_name]]
+  
   set.seed(seed)
   for (p in free_params) {
     range <- sim_param_range[[p]]
@@ -98,28 +104,29 @@ draw_from_group_mean <- function(group_mean, p) {
 #' Saves parameter settings to file `sim_param_settings.json` and
 #' saves simulated data to file `sim_dat.json`
 #' 
-#' @param params: vector of parameter settings
+#' @param param_settings: vector of parameter settings
 #' 
 #' @param sim_dat: data frame of simulated data
 #' 
 #' @param dat_file_name: file to save data to
 #' 
-#' @param free_params_pp: names of participant-level free parameters
+#' @param mod_name: name of the model used to simulate the data
 #' 
 #' @return nothing
-save_sim_dat <- function(params, sim_dat, dat_file_name, free_params_pp) {
+save_sim_dat <- function(param_settings, sim_dat, dat_file_name, mod_name) {
+  free_params_pp <- gsub("_group", "", utils$free_param_names[[mod_name]])
 
   # parameter settings -> group means are already in params, now we
   # add participant-level settings 
   for (p in free_params_pp) {
-    params[[p]] <- round(sim_dat[[p]][which(sim_dat$trial == 1)], 4)
+    param_settings[[p]] <- round(sim_dat[[p]][which(sim_dat$trial == 1)], 4)
   }
   param_file_name <- stringr::str_replace(dat_file_name, "dat_", "param_settings_")
-  cmdstanr::write_stan_json(params, file = param_file_name)
+  cmdstanr::write_stan_json(param_settings, file = param_file_name)
 
   # data
-  n_part <- params$n_part
-  n_trials <- params$n_trials
+  n_part <- param_settings$n_part
+  n_trials <- param_settings$n_trials
   choice_c <- matrix(sim_dat$choice_c,
                    nrow = n_part,
                    ncol = n_trials,
@@ -132,27 +139,4 @@ save_sim_dat <- function(params, sim_dat, dat_file_name, free_params_pp) {
   dat_names <- c("n_part", "n_trials", "choice_c", "R", "mu_R")
   list_dat <- setNames(mget(dat_names), dat_names)
   cmdstanr::write_stan_json(list_dat, file = dat_file_name)
-}
-
-#' Checks if given simulated data changed compared to the data in the
-#' given JSON file
-#' 
-#' @param data_file: file path for the JSON file
-#' 
-#' @param sim_dat: data frame to compare to file
-#' 
-#' @return TRUE if `sim_dat` changed compared to saved JSON file, else
-#' FALSE
-did_sim_dat_change <- function(data_file, sim_dat) {
-  json_data <- rjson::fromJSON(file = data_file)
-  json_choice <- unlist(json_data$choice)
-  json_R <- unlist(json_data$R)
-  sim_choice <- sim_dat$choice
-  sim_R <- sim_dat$R
-  if (identical(json_choice, sim_choice) & 
-      identical(json_R, sim_R)) {
-    return(FALSE)
-  } else {
-    return(TRUE)
-  }
 }
